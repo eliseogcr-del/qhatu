@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Printer, Send } from "lucide-react";
+import { ArrowLeft, Printer, Send, Pencil } from "lucide-react";
 import { notFound } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { requireComercial } from "@/utils/supabase/session";
@@ -71,6 +71,15 @@ export default async function CotizacionDetallePage({
             <Printer size={16} />
             Ver / imprimir PDF
           </Link>
+          {!cotizacion.pedido_id && (
+            <Link
+              href={`/cotizaciones/${id}/editar`}
+              className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
+            >
+              <Pencil size={16} />
+              Editar
+            </Link>
+          )}
           {cotizacion.pedido_id ? (
             <Link
               href={`/pedidos/${cotizacion.pedido_id}`}

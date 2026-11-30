@@ -6,9 +6,17 @@ import { createClient } from "@/utils/supabase/server";
 import { requireComercial, resolverAlmacenId } from "@/utils/supabase/session";
 import { esAlmacenDigital, resolverPrecios } from "@/utils/supabase/precios";
 
-export async function createCotizacion(formData: FormData) {
-  const supabase = await createClient();
-  const { userId, empresaId, almacenId, preciosBloqueados } = await requireComercial(supabase);
+// Compartido entre createCotizacion y updateCotizacion: valida las
+// líneas, resuelve precios (si el vendedor tiene precios bloqueados) y
+// calcula IGV/subtotal/total — todo lo que no depende de si la
+// cotización es nueva o ya existía.
+async function validarYArmarCotizacion(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  session: { empresaId: string; almacenId: string | null; preciosBloqueados: boolean },
+  formData: FormData,
+  redirectBase: string,
+) {
+  const { empresaId, almacenId, preciosBloqueados } = session;
 
   const clienteId = String(formData.get("cliente_id") ?? "") || null;
   const prospectoNombre = String(formData.get("prospecto_nombre") ?? "").trim() || null;
@@ -22,7 +30,7 @@ export async function createCotizacion(formData: FormData) {
 
   if (!clienteId && !prospectoNombre) {
     redirect(
-      `/cotizaciones/nuevo?error=${encodeURIComponent("Selecciona un cliente registrado o ingresa el nombre del prospecto.")}`,
+      `${redirectBase}?error=${encodeURIComponent("Selecciona un cliente registrado o ingresa el nombre del prospecto.")}`,
     );
   }
 
@@ -42,20 +50,20 @@ export async function createCotizacion(formData: FormData) {
 
   if (lineasConProducto.length === 0) {
     redirect(
-      `/cotizaciones/nuevo?error=${encodeURIComponent("Agrega al menos un producto a la cotización.")}`,
+      `${redirectBase}?error=${encodeURIComponent("Agrega al menos un producto a la cotización.")}`,
     );
   }
 
   if (lineasConProducto.some((l) => !(l.cantidad > 0) || !(l.precio_unitario > 0))) {
     redirect(
-      `/cotizaciones/nuevo?error=${encodeURIComponent("Cada producto debe tener una cantidad y un precio unitario mayores a 0.")}`,
+      `${redirectBase}?error=${encodeURIComponent("Cada producto debe tener una cantidad y un precio unitario mayores a 0.")}`,
     );
   }
 
   const productoIdsUnicos = new Set(lineasConProducto.map((l) => l.producto_id));
   if (productoIdsUnicos.size !== lineasConProducto.length) {
     redirect(
-      `/cotizaciones/nuevo?error=${encodeURIComponent("Hay un producto repetido en la cotización. Cada producto debe aparecer una sola vez.")}`,
+      `${redirectBase}?error=${encodeURIComponent("Hay un producto repetido en la cotización. Cada producto debe aparecer una sola vez.")}`,
     );
   }
 
@@ -82,22 +90,13 @@ export async function createCotizacion(formData: FormData) {
   }
 
   // El % de IGV es el mismo que usan Ventas (configuracion_facturacion) —
-  // una sola fuente para no volver a desfasarse. numero_inicial sigue
-  // siendo propio de cotizaciones.
-  const [{ data: config }, { data: configFacturacion }] = await Promise.all([
-    supabase
-      .from("configuracion_cotizaciones")
-      .select("numero_inicial")
-      .eq("empresa_id", empresaId)
-      .maybeSingle(),
-    supabase
-      .from("configuracion_facturacion")
-      .select("porcentaje_igv")
-      .eq("empresa_id", empresaId)
-      .maybeSingle(),
-  ]);
+  // una sola fuente para no volver a desfasarse.
+  const { data: configFacturacion } = await supabase
+    .from("configuracion_facturacion")
+    .select("porcentaje_igv")
+    .eq("empresa_id", empresaId)
+    .maybeSingle();
 
-  const numeroInicial = config?.numero_inicial ?? 1;
   const porcentajeIgv = configFacturacion?.porcentaje_igv ?? 10.5;
 
   // El precio unitario ya incluye el impuesto (igual que en Nota de
@@ -119,13 +118,51 @@ export async function createCotizacion(formData: FormData) {
   const igv = Math.round(lineas.reduce((acc, l) => acc + l.igvLinea, 0) * 100) / 100;
   const total = Math.round(lineas.reduce((acc, l) => acc + l.subtotal, 0) * 100) / 100;
 
+  return {
+    clienteId,
+    prospectoNombre,
+    prospectoRuc,
+    prospectoTelefono,
+    prospectoCorreo,
+    moneda,
+    ofertaValidaHasta,
+    fechaEntrega,
+    lugarEntrega,
+    porcentajeIgv,
+    lineas,
+    subtotal,
+    igv,
+    total,
+  };
+}
+
+export async function createCotizacion(formData: FormData) {
+  const supabase = await createClient();
+  const { userId, empresaId, almacenId, preciosBloqueados } = await requireComercial(supabase);
+
+  const datos = await validarYArmarCotizacion(
+    supabase,
+    { empresaId, almacenId, preciosBloqueados },
+    formData,
+    "/cotizaciones/nuevo",
+  );
+
+  // El numero_inicial de la correlativa es propio de cotizaciones, no
+  // compartido con validarYArmarCotizacion (que no lo necesita al editar,
+  // ya que una cotización existente conserva su número).
+  const { data: config } = await supabase
+    .from("configuracion_cotizaciones")
+    .select("numero_inicial")
+    .eq("empresa_id", empresaId)
+    .maybeSingle();
+
   // Reserva atómica (función de base de datos con su propio contador) —
   // nunca con un "select max(numero) + 1" desde acá, que bajo dos
   // cotizaciones casi simultáneas puede devolver el mismo número dos
   // veces (ver migración 20261029000000).
   const { data: numero, error: numeroError } = await supabase.rpc(
     "siguiente_numero_cotizacion",
-    { p_empresa_id: empresaId, p_numero_inicial: numeroInicial },
+    { p_empresa_id: empresaId, p_numero_inicial: config?.numero_inicial ?? 1 },
   );
 
   if (numeroError || numero === null) {
@@ -140,19 +177,19 @@ export async function createCotizacion(formData: FormData) {
       empresa_id: empresaId,
       numero,
       usuario_id: userId,
-      cliente_id: clienteId,
-      prospecto_nombre: clienteId ? null : prospectoNombre,
-      prospecto_ruc: clienteId ? null : prospectoRuc,
-      prospecto_telefono: clienteId ? null : prospectoTelefono,
-      prospecto_correo: clienteId ? null : prospectoCorreo,
-      moneda,
-      oferta_valida_hasta: ofertaValidaHasta,
-      fecha_entrega: fechaEntrega,
-      lugar_entrega: lugarEntrega,
-      porcentaje_igv: porcentajeIgv,
-      subtotal,
-      igv,
-      total,
+      cliente_id: datos.clienteId,
+      prospecto_nombre: datos.clienteId ? null : datos.prospectoNombre,
+      prospecto_ruc: datos.clienteId ? null : datos.prospectoRuc,
+      prospecto_telefono: datos.clienteId ? null : datos.prospectoTelefono,
+      prospecto_correo: datos.clienteId ? null : datos.prospectoCorreo,
+      moneda: datos.moneda,
+      oferta_valida_hasta: datos.ofertaValidaHasta,
+      fecha_entrega: datos.fechaEntrega,
+      lugar_entrega: datos.lugarEntrega,
+      porcentaje_igv: datos.porcentajeIgv,
+      subtotal: datos.subtotal,
+      igv: datos.igv,
+      total: datos.total,
     })
     .select("id")
     .single();
@@ -164,7 +201,7 @@ export async function createCotizacion(formData: FormData) {
   }
 
   const { error: detalleError } = await supabase.from("cotizacion_detalle").insert(
-    lineas.map((l) => ({
+    datos.lineas.map((l) => ({
       producto_id: l.producto_id,
       cantidad: l.cantidad,
       precio_unitario: l.precio_unitario,
@@ -180,6 +217,84 @@ export async function createCotizacion(formData: FormData) {
 
   revalidatePath("/cotizaciones");
   redirect(`/cotizaciones/${cotizacion.id}`);
+}
+
+// Solo una cotización "Vigente" (todavía sin pedido_id) se puede editar —
+// una ya convertida en pedido quedó ligada a ese pedido con su propio
+// detalle, editar la cotización después ya no tendría ningún efecto real
+// y solo confundiría (el pedido no se actualiza solo).
+export async function updateCotizacion(cotizacionId: string, formData: FormData) {
+  const supabase = await createClient();
+  const { empresaId, almacenId, preciosBloqueados } = await requireComercial(supabase);
+  const redirectBase = `/cotizaciones/${cotizacionId}/editar`;
+
+  const { data: cotizacionActual } = await supabase
+    .from("cotizaciones")
+    .select("id, pedido_id")
+    .eq("id", cotizacionId)
+    .maybeSingle();
+
+  if (!cotizacionActual) {
+    redirect(`/cotizaciones?error=${encodeURIComponent("La cotización no existe.")}`);
+  }
+  if (cotizacionActual.pedido_id) {
+    redirect(
+      `/cotizaciones/${cotizacionId}?error=${encodeURIComponent("Esta cotización ya fue convertida a pedido — no se puede editar.")}`,
+    );
+  }
+
+  const datos = await validarYArmarCotizacion(
+    supabase,
+    { empresaId, almacenId, preciosBloqueados },
+    formData,
+    redirectBase,
+  );
+
+  const { error: cotizacionError } = await supabase
+    .from("cotizaciones")
+    .update({
+      cliente_id: datos.clienteId,
+      prospecto_nombre: datos.clienteId ? null : datos.prospectoNombre,
+      prospecto_ruc: datos.clienteId ? null : datos.prospectoRuc,
+      prospecto_telefono: datos.clienteId ? null : datos.prospectoTelefono,
+      prospecto_correo: datos.clienteId ? null : datos.prospectoCorreo,
+      moneda: datos.moneda,
+      oferta_valida_hasta: datos.ofertaValidaHasta,
+      fecha_entrega: datos.fechaEntrega,
+      lugar_entrega: datos.lugarEntrega,
+      porcentaje_igv: datos.porcentajeIgv,
+      subtotal: datos.subtotal,
+      igv: datos.igv,
+      total: datos.total,
+    })
+    .eq("id", cotizacionId);
+
+  if (cotizacionError) {
+    redirect(`${redirectBase}?error=${encodeURIComponent(cotizacionError.message)}`);
+  }
+
+  // Se reemplazan todas las líneas — más simple y seguro que intentar
+  // calzar cuáles cambiaron, se agregaron o se quitaron una por una.
+  await supabase.from("cotizacion_detalle").delete().eq("cotizacion_id", cotizacionId);
+
+  const { error: detalleError } = await supabase.from("cotizacion_detalle").insert(
+    datos.lineas.map((l) => ({
+      producto_id: l.producto_id,
+      cantidad: l.cantidad,
+      precio_unitario: l.precio_unitario,
+      unidad_medida_id: l.unidad_medida_id,
+      subtotal: l.subtotal,
+      cotizacion_id: cotizacionId,
+    })),
+  );
+
+  if (detalleError) {
+    redirect(`${redirectBase}?error=${encodeURIComponent(detalleError.message)}`);
+  }
+
+  revalidatePath("/cotizaciones");
+  revalidatePath(`/cotizaciones/${cotizacionId}`);
+  redirect(`/cotizaciones/${cotizacionId}`);
 }
 
 // Convierte una cotización en un Pedido real. Si el cliente era un

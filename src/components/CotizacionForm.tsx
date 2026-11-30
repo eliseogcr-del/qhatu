@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2, Save, Lock } from "lucide-react";
 import SubmitButton from "./SubmitButton";
 import ClienteCombobox from "./ClienteCombobox";
@@ -56,6 +56,25 @@ function newLinea(): Linea {
   };
 }
 
+export type CotizacionValoresIniciales = {
+  tipoCliente: "registrado" | "prospecto";
+  clienteId: string;
+  prospectoNombre: string;
+  prospectoRuc: string;
+  prospectoTelefono: string;
+  prospectoCorreo: string;
+  moneda: string;
+  ofertaValidaHasta: string;
+  fechaEntrega: string;
+  lugarEntrega: string;
+  lineas: {
+    productoId: string;
+    cantidad: number;
+    precioUnitario: number;
+    unidadMedidaId: string;
+  }[];
+};
+
 export default function CotizacionForm({
   action,
   error,
@@ -66,6 +85,9 @@ export default function CotizacionForm({
   hoy,
   preciosBloqueados,
   almacenId,
+  valoresIniciales,
+  submitLabel = "Crear cotización",
+  submitPendingLabel = "Creando cotización...",
 }: {
   action: (formData: FormData) => void;
   error?: string;
@@ -76,10 +98,27 @@ export default function CotizacionForm({
   hoy: string;
   preciosBloqueados: boolean;
   almacenId: string | null;
+  valoresIniciales?: CotizacionValoresIniciales;
+  submitLabel?: string;
+  submitPendingLabel?: string;
 }) {
-  const [tipoCliente, setTipoCliente] = useState<"registrado" | "prospecto">("registrado");
-  const [clienteId, setClienteId] = useState("");
-  const [lineas, setLineas] = useState<Linea[]>([newLinea()]);
+  const [tipoCliente, setTipoCliente] = useState<"registrado" | "prospecto">(
+    valoresIniciales?.tipoCliente ?? "registrado",
+  );
+  const [clienteId, setClienteId] = useState(valoresIniciales?.clienteId ?? "");
+  const [lineas, setLineas] = useState<Linea[]>(() => {
+    if (!valoresIniciales || valoresIniciales.lineas.length === 0) return [newLinea()];
+    return valoresIniciales.lineas.map((l) => {
+      nextKey += 1;
+      return {
+        key: `l${nextKey}`,
+        producto_id: l.productoId,
+        cantidad: l.cantidad,
+        precio_unitario: l.precioUnitario,
+        unidad_medida_id: l.unidadMedidaId,
+      };
+    });
+  });
   const [avisoDuplicado, setAvisoDuplicado] = useState<string | null>(null);
 
   const updateLinea = (key: string, patch: Partial<Linea>) => {
@@ -104,7 +143,17 @@ export default function CotizacionForm({
     updateLinea(key, { precio_unitario: precio });
   };
 
+  // Al EDITAR una cotización ya guardada, la primera carga no debe
+  // recalcular los precios de sus líneas — son los que se cotizaron en su
+  // momento, no necesariamente el precio vigente hoy en el catálogo. Solo
+  // se vuelven a resolver cuando el vendedor cambia el cliente a propósito
+  // de ahí en adelante (igual que siempre al crear una nueva).
+  const primerRender = useRef(true);
   useEffect(() => {
+    if (primerRender.current) {
+      primerRender.current = false;
+      return;
+    }
     if (!preciosBloqueados) return;
     lineas.forEach((l) => {
       if (l.producto_id) resolverPrecioLinea(l.key, l.producto_id, l.unidad_medida_id);
@@ -207,21 +256,43 @@ export default function CotizacionForm({
 
         {tipoCliente === "registrado" ? (
           <Field label="Cliente">
-            <ClienteCombobox clientes={clientes} onChange={setClienteId} />
+            <ClienteCombobox
+              clientes={clientes}
+              defaultClienteId={valoresIniciales?.clienteId}
+              onChange={setClienteId}
+            />
           </Field>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Nombre / Razón social">
-              <input name="prospecto_nombre" required className={inputClass} />
+              <input
+                name="prospecto_nombre"
+                required
+                defaultValue={valoresIniciales?.prospectoNombre}
+                className={inputClass}
+              />
             </Field>
             <Field label="RUC / DNI">
-              <input name="prospecto_ruc" className={inputClass} />
+              <input
+                name="prospecto_ruc"
+                defaultValue={valoresIniciales?.prospectoRuc}
+                className={inputClass}
+              />
             </Field>
             <Field label="Teléfono">
-              <input name="prospecto_telefono" className={inputClass} />
+              <input
+                name="prospecto_telefono"
+                defaultValue={valoresIniciales?.prospectoTelefono}
+                className={inputClass}
+              />
             </Field>
             <Field label="Correo">
-              <input type="email" name="prospecto_correo" className={inputClass} />
+              <input
+                type="email"
+                name="prospecto_correo"
+                defaultValue={valoresIniciales?.prospectoCorreo}
+                className={inputClass}
+              />
             </Field>
           </div>
         )}
@@ -233,7 +304,7 @@ export default function CotizacionForm({
         </h2>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Moneda">
-            <select name="moneda" defaultValue="PEN" className={inputClass}>
+            <select name="moneda" defaultValue={valoresIniciales?.moneda ?? "PEN"} className={inputClass}>
               <option value="PEN">Soles (PEN)</option>
               <option value="USD">Dólares (USD)</option>
             </select>
@@ -367,7 +438,7 @@ export default function CotizacionForm({
             <input
               type="date"
               name="oferta_valida_hasta"
-              defaultValue={hoy}
+              defaultValue={valoresIniciales?.ofertaValidaHasta ?? hoy}
               required
               className={inputClass}
             />
@@ -376,13 +447,17 @@ export default function CotizacionForm({
             <input
               type="date"
               name="fecha_entrega"
-              defaultValue={hoy}
+              defaultValue={valoresIniciales?.fechaEntrega ?? hoy}
               required
               className={inputClass}
             />
           </Field>
           <Field label="Lugar de entrega">
-            <input name="lugar_entrega" className={inputClass} />
+            <input
+              name="lugar_entrega"
+              defaultValue={valoresIniciales?.lugarEntrega}
+              className={inputClass}
+            />
           </Field>
         </div>
       </section>
@@ -402,8 +477,8 @@ export default function CotizacionForm({
         </div>
       </div>
 
-      <SubmitButton icon={<Save size={16} />} pendingLabel="Creando cotización...">
-        Crear cotización
+      <SubmitButton icon={<Save size={16} />} pendingLabel={submitPendingLabel}>
+        {submitLabel}
       </SubmitButton>
     </form>
   );
