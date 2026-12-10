@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { formatFechaHora, hoyLima, inicioDiaLima, finDiaLima } from "@/lib/fecha";
-import { Plus, Pencil } from "lucide-react";
+import { Plus, Pencil, FileDown } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
 import { requireProduccionOAdmin } from "@/utils/supabase/session";
 import ProduccionFiltroForm from "@/components/ProduccionFiltroForm";
 import ResultadosCount from "@/components/ResultadosCount";
+import ExportLinkButton from "@/components/ExportLinkButton";
 
 export default async function ProduccionPage({
   searchParams,
@@ -89,13 +90,21 @@ export default async function ProduccionPage({
       <div className="mx-auto max-w-5xl">
         <div className="mb-6 flex items-center justify-between">
           <h1 className="text-2xl font-semibold text-gray-900">Producción</h1>
-          <Link
-            href="/produccion/nuevo"
-            className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-          >
-            <Plus size={16} />
-            Nueva producción
-          </Link>
+          <div className="flex items-center gap-3">
+            <ExportLinkButton
+              href={`/produccion/export${volverQs ? `?${volverQs}` : ""}`}
+              icon={<FileDown size={16} />}
+            >
+              Exportar a Excel
+            </ExportLinkButton>
+            <Link
+              href="/produccion/nuevo"
+              className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+            >
+              <Plus size={16} />
+              Nueva producción
+            </Link>
+          </div>
         </div>
         <p className="mb-6 text-sm text-gray-500">
           Productos que la empresa elabora en su propio almacén (suma
