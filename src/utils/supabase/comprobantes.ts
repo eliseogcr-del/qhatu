@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "./server";
 import { llamarNubefact, type NubefactItem, type NubefactRequest, type NubefactResponse } from "../nubefact";
 import { TIPO_NOTA_VENTA } from "@/lib/comprobante-links";
+import { hoyLima } from "@/lib/fecha";
 
 // Porcentaje real de esta empresa (10.5%, no el 18% de régimen general) —
 // configurable en Administración → Facturación electrónica, junto a las
@@ -349,18 +350,22 @@ export async function crearNotaVentaAutomatica(
   return { error: error?.message ?? null };
 }
 
-export function fechaDeHoy() {
-  const hoy = new Date();
-  return `${String(hoy.getDate()).padStart(2, "0")}-${String(hoy.getMonth() + 1).padStart(
-    2,
-    "0",
-  )}-${hoy.getFullYear()}`;
-}
-
 // Igual que fechaDeHoy pero para una fecha elegida a mano (comprobantes
 // libres) — "AAAA-MM-DD" de un <input type="date"> a "DD-MM-AAAA", sin
 // pasar por Date() para no arriesgar un corrimiento de zona horaria.
 export function fechaNubefact(fecha: string) {
   const [anio, mes, dia] = fecha.split("-");
   return `${dia}-${mes}-${anio}`;
+}
+
+// "Hoy" para Nubefact tiene que ser el día en Lima, no en la zona del
+// servidor (Vercel corre en UTC) — un new Date().getDate()/getMonth()
+// directo usa la zona del proceso, y entre las 7pm y la medianoche en
+// Lima, UTC ya cayó en el día siguiente: la emisión se mandaba fechada
+// "mañana" y Nubefact la rechazaba ("la fecha del documento no puede ser
+// mayor a la fecha de HOY"). hoyLima() ya resuelve esto mismo para el
+// resto de la app — acá solo se reusa, pasando por fechaNubefact para el
+// formato DD-MM-AAAA que pide la API.
+export function fechaDeHoy() {
+  return fechaNubefact(hoyLima());
 }

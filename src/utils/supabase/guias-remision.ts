@@ -1,5 +1,6 @@
 import { createClient } from "./server";
 import type { NubefactGuiaItem, NubefactGuiaRemitenteRequest } from "../nubefact";
+import { hoyLima } from "@/lib/fecha";
 
 // Catálogo 06 de SUNAT, acotado a lo que la ficha de cliente permite
 // elegir (DNI/RUC/CE) — a diferencia de tipoDocumentoNubefact (factura/
@@ -24,12 +25,12 @@ function formatearFechaGuia(fechaIso: string): string {
   return `${dia}-${mes}-${anio}`;
 }
 
+// Mismo bug que tenía fechaDeHoy en comprobantes.ts: un new Date() directo
+// usa la zona del servidor (UTC), que entre las 7pm y la medianoche en
+// Lima ya cayó en el día siguiente — la guía se mandaba fechada "mañana"
+// y Nubefact la rechazaba por estar en el futuro.
 function fechaDeHoyGuia(): string {
-  const hoy = new Date();
-  return `${String(hoy.getDate()).padStart(2, "0")}-${String(hoy.getMonth() + 1).padStart(
-    2,
-    "0",
-  )}-${hoy.getFullYear()}`;
+  return formatearFechaGuia(hoyLima());
 }
 
 type DatosGuiaRemitente = Omit<
