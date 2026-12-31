@@ -50,12 +50,7 @@ export default async function NotaVentaPage({
   } | null;
   const cliente = venta?.clientes ?? null;
 
-  const totales = await construirItemsYTotales(
-    supabase,
-    comprobante.venta_id,
-    comprobante.empresa_id,
-    venta?.descuento,
-  );
+  const totales = await construirItemsYTotales(supabase, comprobante.venta_id, venta?.descuento);
   if (!totales || !venta) notFound();
 
   // totales.total ya tiene el descuento restado (si lo hay) — a

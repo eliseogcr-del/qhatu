@@ -4,7 +4,6 @@ import { formatFecha, hoyLima, inicioDiaLima, finDiaLima } from "@/lib/fecha";
 import { createClient } from "@/utils/supabase/server";
 import { requireComprobantesAcceso } from "@/utils/supabase/session";
 import { TIPO_COMPROBANTE_LABEL } from "@/lib/comprobante-links";
-import { obtenerPorcentajeIgv } from "@/utils/supabase/comprobantes";
 
 const HEADERS = [
   "Tipo de documento",
@@ -48,9 +47,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse("No autorizado", { status: 401 });
   }
 
-  const { empresaId } = await requireComprobantesAcceso(supabase, "/comprobantes");
-  const porcentajeIgv = await obtenerPorcentajeIgv(supabase, empresaId);
-  const factorIgv = porcentajeIgv / 100;
+  await requireComprobantesAcceso(supabase, "/comprobantes");
 
   const params = request.nextUrl.searchParams;
   const q = params.get("q");
@@ -74,8 +71,8 @@ export async function GET(request: NextRequest) {
       .from("comprobantes")
       .select(
         q
-          ? "tipo_comprobante, serie, numero, estado, fecha_emision, almacenes(nombre), ventas!inner(total, moneda, clientes!inner(nombre))"
-          : "tipo_comprobante, serie, numero, estado, fecha_emision, almacenes(nombre), ventas(total, moneda, clientes(nombre))",
+          ? "tipo_comprobante, serie, numero, estado, fecha_emision, almacenes(nombre), ventas!inner(total, moneda, porcentaje_igv, clientes!inner(nombre))"
+          : "tipo_comprobante, serie, numero, estado, fecha_emision, almacenes(nombre), ventas(total, moneda, porcentaje_igv, clientes(nombre))",
       )
       .order("fecha_emision", { ascending: false });
 
@@ -90,9 +87,14 @@ export async function GET(request: NextRequest) {
       const venta = c.ventas as unknown as {
         total: number;
         moneda: string;
+        porcentaje_igv: number;
         clientes: { nombre: string } | null;
       } | null;
       const almacen = c.almacenes as unknown as { nombre: string } | null;
+      // La tasa de ESA venta, no la vigente hoy — un reporte que incluya
+      // fechas de antes de un cambio de IGV debe seguir mostrando el
+      // desglose real de ese momento, no recalcularlo con la tasa actual.
+      const factorIgv = (venta?.porcentaje_igv ?? 10.5) / 100;
       // Misma fórmula que itemsDesdeLineas/construirItemsYTotales: la base
       // imponible sale de dividir el total (con IGV incluido) entre
       // (1 + tasa) y redondear ese resultado — nunca al revés — y el IGV es

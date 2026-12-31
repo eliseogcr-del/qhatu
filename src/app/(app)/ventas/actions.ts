@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { getEmpresaSession, resolverAlmacenId } from "@/utils/supabase/session";
 import { registrarMovimientosKardex, validarStockDisponible } from "@/utils/supabase/kardex";
-import { crearNotaVentaAutomatica } from "@/utils/supabase/comprobantes";
+import { crearNotaVentaAutomatica, obtenerPorcentajeIgv } from "@/utils/supabase/comprobantes";
 import { resolverPrecios, esAlmacenDigital } from "@/utils/supabase/precios";
 
 export async function createVenta(formData: FormData) {
@@ -155,6 +155,8 @@ export async function createVenta(formData: FormData) {
     redirect(`/ventas/${ventaExistenteDelPedido.id}`);
   }
 
+  const porcentajeIgv = await obtenerPorcentajeIgv(supabase, empresaId);
+
   const { data: venta, error: ventaError } = await supabase
     .from("ventas")
     .insert({
@@ -163,6 +165,7 @@ export async function createVenta(formData: FormData) {
       cliente_id: pedido.cliente_id,
       moneda,
       tipo_cambio_aplicado: tipoCambio,
+      porcentaje_igv: porcentajeIgv,
       total,
       descuento,
       almacen_id: pedido.almacen_id,
@@ -526,6 +529,8 @@ export async function createVentaDirecta(formData: FormData) {
     );
   }
 
+  const porcentajeIgv = await obtenerPorcentajeIgv(supabase, empresaId);
+
   const [, { data: venta, error: ventaError }] = await Promise.all([
     supabase.from("pedido_detalle").insert(
       lineas.map((l) => ({
@@ -545,6 +550,7 @@ export async function createVentaDirecta(formData: FormData) {
         cliente_id: clienteId,
         moneda,
         tipo_cambio_aplicado: tipoCambio,
+        porcentaje_igv: porcentajeIgv,
         total,
         descuento,
         almacen_id: almacenId,
@@ -871,6 +877,8 @@ export async function createVentaRapida(formData: FormData) {
     );
   }
 
+  const porcentajeIgv = await obtenerPorcentajeIgv(supabase, empresaId);
+
   const [, { data: venta, error: ventaError }] = await Promise.all([
     supabase.from("pedido_detalle").insert(
       lineas.map((l) => ({
@@ -890,6 +898,7 @@ export async function createVentaRapida(formData: FormData) {
         cliente_id: clienteId,
         moneda,
         tipo_cambio_aplicado: tipoCambio,
+        porcentaje_igv: porcentajeIgv,
         total,
         descuento,
         almacen_id: almacenId,

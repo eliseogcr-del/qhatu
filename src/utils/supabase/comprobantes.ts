@@ -72,19 +72,23 @@ export async function siguienteNumeroComprobante(
 export async function construirItemsYTotales(
   supabase: Awaited<ReturnType<typeof createClient>>,
   ventaId: string,
-  empresaId: string,
   descuento = 0,
 ) {
-  const [{ data: detalle }, porcentajeIgv] = await Promise.all([
+  const [{ data: detalle }, { data: venta }] = await Promise.all([
     supabase
       .from("venta_detalle")
       .select("cantidad_entregada, precio_unitario, subtotal, productos(nombre)")
       .eq("venta_id", ventaId)
       .gt("cantidad_entregada", 0),
-    obtenerPorcentajeIgv(supabase, empresaId),
+    supabase.from("ventas").select("porcentaje_igv").eq("id", ventaId).single(),
   ]);
 
   if (!detalle || detalle.length === 0) return null;
+
+  // La tasa de ESTA venta, no la vigente ahora — una factura/NC/nota de
+  // venta emitida/reimpresa después de un cambio de tasa debe seguir
+  // cuadrando con lo que esa venta cobró en su momento.
+  const porcentajeIgv = venta?.porcentaje_igv ?? 10.5;
 
   const lineas = detalle.map((d) => ({
     descripcion: (d.productos as unknown as { nombre: string } | null)?.nombre ?? "Producto",
@@ -149,20 +153,22 @@ export function itemsDesdeLineas(
 }
 
 // Trae las líneas ya guardadas de un comprobante libre (usado para "traer
-// el monto" del Anticipo al armar la línea de descuento de su Saldo).
+// el monto" del Anticipo al armar la línea de descuento de su Saldo) — con
+// la tasa de IGV que tenía ESE anticipo al emitirse, no la vigente ahora
+// (que puede ser otra si el Saldo se hace después de un cambio de tasa).
 export async function construirItemsYTotalesLibre(
   supabase: Awaited<ReturnType<typeof createClient>>,
   comprobanteId: string,
-  empresaId: string,
 ) {
-  const [{ data: detalle }, porcentajeIgv] = await Promise.all([
+  const [{ data: detalle }, { data: comprobante }] = await Promise.all([
     supabase
       .from("comprobante_libre_detalle")
       .select("descripcion, cantidad, precio_unitario, subtotal")
       .eq("comprobante_id", comprobanteId),
-    obtenerPorcentajeIgv(supabase, empresaId),
+    supabase.from("comprobantes").select("porcentaje_igv").eq("id", comprobanteId).single(),
   ]);
   if (!detalle || detalle.length === 0) return null;
+  const porcentajeIgv = comprobante?.porcentaje_igv ?? 10.5;
   return { ...itemsDesdeLineas(detalle, porcentajeIgv), porcentajeIgv };
 }
 

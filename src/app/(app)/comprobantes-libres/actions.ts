@@ -177,7 +177,7 @@ async function validarYArmarPayload(
       );
     }
 
-    const totalesAnticipo = await construirItemsYTotalesLibre(supabase, anticipoRow.id, empresaId);
+    const totalesAnticipo = await construirItemsYTotalesLibre(supabase, anticipoRow.id);
     if (!totalesAnticipo) {
       redirect(
         `${redirectBase}?error=${encodeURIComponent("No se pudo leer el monto del anticipo seleccionado.")}`,
@@ -245,7 +245,7 @@ async function validarYArmarPayload(
     items,
   };
 
-  return { clienteId, tipoEmision, anticipo, descripcion, lineas, lineasParaItems, payload };
+  return { clienteId, tipoEmision, anticipo, descripcion, lineas, lineasParaItems, payload, porcentajeIgv };
 }
 
 export async function emitirComprobanteLibre(formData: FormData) {
@@ -281,7 +281,7 @@ export async function emitirComprobanteLibre(formData: FormData) {
     redirectBase: "/comprobantes-libres/nuevo",
   });
 
-  const { clienteId, tipoEmision, anticipo, descripcion, lineas, lineasParaItems, payload } =
+  const { clienteId, tipoEmision, anticipo, descripcion, lineas, lineasParaItems, payload, porcentajeIgv } =
     await validarYArmarPayload(supabase, empresaId, formData, {
       tipoComprobante,
       serie,
@@ -307,6 +307,7 @@ export async function emitirComprobanteLibre(formData: FormData) {
       serie,
       numero,
       estado: "pendiente",
+      porcentaje_igv: porcentajeIgv,
     })
     .select("id")
     .single();
@@ -388,7 +389,7 @@ export async function editarComprobanteLibre(comprobanteId: string, formData: Fo
     await supabase.from("comprobantes").update({ estado: "error" }).eq("id", comprobanteId);
     throw err;
   }
-  const { clienteId, tipoEmision, anticipo, descripcion, payload } = resultado;
+  const { clienteId, tipoEmision, anticipo, descripcion, payload, porcentajeIgv } = resultado;
 
   await reintentarEmision(supabase, {
     comprobanteId,
@@ -397,6 +398,7 @@ export async function editarComprobanteLibre(comprobanteId: string, formData: Fo
       tipo_emision: tipoEmision,
       comprobante_anticipo_id: anticipo?.id ?? null,
       descripcion,
+      porcentaje_igv: porcentajeIgv,
     },
     payload,
     etiqueta: "el comprobante",

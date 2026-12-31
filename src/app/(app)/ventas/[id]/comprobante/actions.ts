@@ -72,7 +72,7 @@ export async function emitirComprobante(ventaId: string, formData: FormData) {
     );
   }
 
-  const totales = await construirItemsYTotales(supabase, ventaId, empresaId, venta.descuento);
+  const totales = await construirItemsYTotales(supabase, ventaId, venta.descuento);
   if (!totales) {
     redirect(
       `/ventas/${ventaId}?error=${encodeURIComponent("La venta no tiene productos entregados para facturar.")}`,
@@ -185,7 +185,7 @@ export async function anularComprobante(comprobanteId: string, ventaId: string) 
   // Misma descuento que el comprobante original — la nota de crédito debe
   // anular exactamente el mismo total, o SUNAT la rechaza por no coincidir
   // con el documento que dice estar modificando.
-  const totales = await construirItemsYTotales(supabase, ventaId, empresaId, venta.descuento);
+  const totales = await construirItemsYTotales(supabase, ventaId, venta.descuento);
   if (!totales) {
     redirect(
       `/ventas/${ventaId}?error=${encodeURIComponent("No se encontraron los productos originales para armar la nota de crédito.")}`,
@@ -283,7 +283,7 @@ export async function emitirNotaVenta(ventaId: string) {
     );
   }
 
-  const totales = await construirItemsYTotales(supabase, ventaId, empresaId, venta.descuento);
+  const totales = await construirItemsYTotales(supabase, ventaId, venta.descuento);
   if (!totales) {
     redirect(
       `/ventas/${ventaId}?error=${encodeURIComponent("La venta no tiene productos entregados.")}`,
